@@ -86,6 +86,26 @@ uploaded_files = st.file_uploader(
 )
 
 if uploaded_files and api_key and not enable_demo_mode:
+    prompt = """
+Extract invoice details from the provided document carefully and accurately.
+
+Follow these instructions:
+
+1. Read the entire invoice, including item tables, tax summaries, totals, headers and footers.
+2. Extract the taxable amount from the field explicitly representing the taxable value or total assessable value before GST.
+3. Do not confuse taxable amount with invoice total, grand total, total including GST, amount payable, or outstanding balance.
+4. If the invoice contains multiple line items or tax rates, identify and extract the aggregate taxable amount across all applicable items.
+5. Extract CGST, SGST and IGST separately. If a tax component is not applicable or not shown, return null.
+6. Extract the grand total exactly as printed on the invoice.
+7. Pay attention to decimal points, commas, currency symbols and number formatting.
+8. If multiple amounts could represent the taxable amount, use the invoice's tax summary and line-item details to identify the correct figure.
+9. Never calculate or invent a missing taxable amount. If it cannot be confidently identified, return null.
+10. Do not assume every invoice follows the same layout or uses identical field labels.
+
+Return the extracted information in the specified JSON schema.
+Accuracy is more important than filling every field.
+"""
+
     if st.button("🚀 Process Batch with AI"):
         try:
             client = genai.Client(api_key=api_key)
@@ -113,18 +133,18 @@ if uploaded_files and api_key and not enable_demo_mode:
                     response = client.models.generate_content(
                         model="gemini-3.8-flash",
                         contents=[
-                            types.Part.from_bytes(data=file_bytes, mime_type=mime_type),
-                            (
-                                "Extract comprehensive invoice details from this document accurately. "
-                                "Ensure taxable amounts, individual tax breakdowns (CGST, SGST, IGST), "
-                                "and the grand total align correctly with the document totals."
-                            )
+                            types.Part.from_bytes(
+                                data=file_bytes,
+                                mime_type=mime_type
+                            ), prompt
                         ],
                         config=types.GenerateContentConfig(
                             response_mime_type="application/json",
                             response_schema=InvoiceSchema,
                         ),
                     )
+                    if not response.text:
+                        raise ValueError("Gemini returned an empty response.")
                     
                     parsed = InvoiceSchema.model_validate_json(response.text)
                     data_dict = parsed.model_dump()
